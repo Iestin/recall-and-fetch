@@ -1,0 +1,24 @@
+[project]
+name = "recall-fetch"
+version = "0.1.0"
+description = "Recall and Fetch: a 2018 reinforcement-learning senior project rebuilt in Python with PPO from scratch"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "torch",
+    "gymnasium",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "jupyter", "stable-baselines3", "tensorboard"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/recall_fetch"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

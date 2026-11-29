@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+runs/*
+!runs/.gitkeep
+.ipynb_checkpoints/
+.pytest_cache/
+
+# The 2018 paper is kept locally for reference; it names other people, so it is not published here.
+notebooks/2018-paper.pdf
