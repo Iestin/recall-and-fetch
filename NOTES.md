@@ -55,6 +55,80 @@ Reference values from the 2018 code (see `notebooks/2018-paper.pdf`, appendix; k
 Ray perception (20 rays, 180 degrees, length 30), then rewards and episode endings, then
 the Fetch variant. The full plan is in the README.
 
+## Code conventions
+
+- Public functions, classes and methods get a Google-style docstring, and their parameters and
+  return values get type hints. The hints say what type things are; the docstring says what
+  they mean:
+
+  ```python
+  def save_episode_gif(frames: list[Field], path: str, fps: int = 20) -> None:
+      """Save a list of Field snapshots as an animated GIF.
+
+      Args:
+          frames: The field at each step, in order.
+          path: Where to write the GIF; missing folders are created.
+          fps: Frames per second, i.e. how fast the GIF plays.
+      """
+  ```
+
+- Fixed values are named constants in capitals at the top of the file (`TURN_SPEED`,
+  `SECONDS_PER_STEP`), not numbers written inline.
+- Names are descriptive: a reader should understand a name without needing a comment or
+  field-specific jargon (`SECONDS_PER_STEP`, not `DT`).
+- Documentation matters, but no comment just for the sake of having one. Docstrings say what
+  a function is for and what its arguments mean. Other comments only where they add something
+  the code can't say itself, mostly *why* something is set up the way it is.
+- Exception: the step-by-step comments on the Matplotlib calls in `render.py` stay for now, as
+  learning notes.
+- Comments don't say where values came from. The history of the 2018 project belongs in the
+  README and these notes.
+- Generated output (renders, logs, saved models) goes in `runs/`, which git ignores. Images
+  chosen for the README or write-up get copied to `docs/media/` and committed.
+- Visuals must work without color, for color-blind viewers: every object type gets its own
+  shape, and colors come from the Okabe-Ito palette. Current shapes: dog = dart pointing
+  along its heading, owner = star, trail = dashed line. Planned: ball = small circle,
+  squirrel = diamond, tree = hatched circle at its real size.
+
+## Scenarios (after the reproduction)
+
+The 2018 comparison only works on the original games, so plain Recall and Fetch stay the
+baseline. These come after phase 5 in the README plan.
+
+### Decided
+
+- **Trees** block both movement and line of sight. The rays stop at them.
+- **Squirrels** run off when chased. A squirrel that reaches a tree is removed.
+- **Chasing** means the dog is actively moving toward the squirrel.
+- **The dog is rewarded** a little for chasing and more for catching, but reaching the owner is
+  always worth the most.
+- **Squirrel behavior** comes in two stages: first scripted rules (run from the dog, toward
+  the nearest tree), then a second learning agent. Its rewards: positive for reaching a tree
+  or leaving the field, a small penalty for each step it's being chased, a bigger penalty for
+  being caught.
+
+### Things to watch
+
+- **Reward farming:** because chasing pays every step, the dog could learn to chase without
+  ever catching. Squirrels escaping and being removed limits this; if a squirrel could ever
+  not escape, the problem comes back.
+- **Two learning agents** keep changing the problem for each other, so training can cycle or
+  stall. Multi-agent environments usually use PettingZoo rather than Gymnasium, and
+  Stable-Baselines3 doesn't support them directly.
+
+### Open questions
+
+- Trees: circles or squares? How many? Placed randomly each episode, or fixed maps?
+- What happens when a squirrel is caught: removed, or does the episode end?
+- The actual reward values for chasing, catching and the squirrel's own rewards.
+
+### Prepare now
+
+- The rays should report what type of object they hit, from a list of types, so adding trees
+  and squirrels later doesn't mean rewriting the sight code.
+- `Field` should be able to hold more objects (a list of trees, squirrels) next to the dog and
+  owner.
+
 ## Things to remember
 
 - Reinforcement learning fails quietly: a bug usually shows up as "the agent doesn't

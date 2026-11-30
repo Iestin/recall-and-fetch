@@ -33,6 +33,12 @@ Graphs to reproduce: cumulative reward, entropy, episode length.
 4. Write PPO from scratch (`src/recall_fetch/ppo/`), tested on CartPole first.
 5. Reproduce the 2018 runs and compare the curves.
 6. Write-up and a replay of the trained agent.
+7. Beyond 2018: new scenarios on top of Recall and Fetch.
+   - **Trees** that block both movement and line of sight.
+   - **Squirrels** as distractions: chasing and catching one pays the dog, but less than
+     reaching its owner. Can the dog learn to resist a smaller, closer reward for a bigger one?
+   - The squirrel starts with scripted behavior, then becomes a second learning agent that is
+     rewarded for escaping.
 
 ## Layout
 
