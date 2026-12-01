@@ -5,8 +5,15 @@ import math
 import gymnasium as gym
 import numpy as np
 
-from .field import OWNER_RADIUS, Field
-from .rays import RAY_COUNT, Target, cast_rays
+from .field import CATCH_SQUIRREL, MOVE_FORWARD, STAY, TURN_LEFT, TURN_RIGHT, Field
+from .rays import RAY_COUNT, cast_rays
+from .scenery import (
+    annoyance_penalty,
+    detectable_kinds,
+    nearest_fleeing_squirrel_distance,
+    squirrel_reward,
+    targets,
+)
 
 # The kinds of object the dog's rays can tell apart in Recall. A kind's
 # position in this list is its slot in every ray's reading, so the order must
@@ -45,19 +52,20 @@ def step_reward(field: Field) -> float:
     return reward
 
 
-def observe(field: Field) -> np.ndarray:
+def observe(field: Field, kinds: list[str] = DETECTABLE_KINDS) -> np.ndarray:
     """Return what the dog sees: every ray's reading, joined into one list.
 
     Args:
         field: The current field.
+        kinds: The kinds the rays can tell apart: DETECTABLE_KINDS, plus
+            trees and squirrels when those are on.
 
     Returns:
-        A flat array of RAY_COUNT * (len(DETECTABLE_KINDS) + 2) numbers. See
-        cast_rays for the layout of each ray's part.
+        A flat array of RAY_COUNT * (len(kinds) + 2) numbers. See cast_rays
+        for the layout of each ray's part.
     """
-    targets = [Target(OWNER_KIND, (field.owner.x, field.owner.y), OWNER_RADIUS)]
     readings = cast_rays(
-        (field.dog.x, field.dog.y), field.dog.heading, targets, len(DETECTABLE_KINDS)
+        (field.dog.x, field.dog.y), field.dog.heading, targets(field, kinds), len(kinds)
     )
     return readings.flatten()
 
@@ -68,35 +76,69 @@ class RecallEnv(gym.Env):
     Each episode, the dog and owner spawn at random. The dog sees through its
     rays, picks one of three actions per step, and the episode ends when it
     reaches the owner or leaves the field (terminated), or when it runs out of
-    steps (truncated).
+    steps (truncated). With squirrels on, it gets a fourth action, catching,
+    and catching a squirrel also ends the episode.
 
     Attributes:
         field: The current field. Created by reset().
         steps: Steps taken in the current episode.
+        kinds: What the rays can tell apart, in slot order.
+        actions: The field action for each action number the dog can pick.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
 
     def __init__(
-        self, render_mode: str | None = None, max_steps: int = MAX_STEPS_PER_EPISODE
+        self,
+        render_mode: str | None = None,
+        max_steps: int = MAX_STEPS_PER_EPISODE,
+        trees: bool = False,
+        squirrels: bool = False,
+        stay_action: bool = True,
     ) -> None:
         """Create the environment.
 
         Args:
             render_mode: "rgb_array" to let render() return pictures, or None.
             max_steps: Steps before an episode is cut off (truncated).
+            trees: Whether to add 0 to MAX_TREES trees each episode.
+            squirrels: Whether to add 0 to MAX_SQUIRRELS squirrels each episode,
+                and a CATCH_SQUIRREL action.
+            stay_action: Whether the dog can stand still (STAY). False gives
+                the 2018 action set, which models trained before STAY need.
         """
         self.render_mode = render_mode
         self.max_steps = max_steps
+        self.trees = trees
+        self.squirrels = squirrels
 
-        self.action_space = gym.spaces.Discrete(3)
-        slots_per_ray = len(DETECTABLE_KINDS) + 2
+        # Gymnasium numbers actions 0, 1, 2, ... with no gaps, so this list
+        # maps each of those numbers to the field action it stands for.
+        self.actions = [TURN_LEFT, TURN_RIGHT, MOVE_FORWARD]
+        if squirrels:
+            self.actions.append(CATCH_SQUIRREL)
+        if stay_action:
+            self.actions.append(STAY)
+
+        self.kinds = detectable_kinds(DETECTABLE_KINDS, trees, squirrels)
+
+        self.action_space = gym.spaces.Discrete(len(self.actions))
+        slots_per_ray = len(self.kinds) + 2
         self.observation_space = gym.spaces.Box(
             low=0.0, high=1.0, shape=(RAY_COUNT * slots_per_ray,), dtype=np.float32
         )
 
-        self.field = Field()
+        self.field = self._new_field()
         self.steps = 0
+
+        # Moves the squirrels each step. None uses the scripted rules
+        # (Field.move_squirrels); a learning squirrel's training sets this to
+        # move them by a trained policy instead.
+        self.squirrel_controller = None
+
+    def _new_field(self) -> Field:
+        """Return an empty field with this environment's extras switched on."""
+        return Field(trees_enabled=self.trees, squirrels_enabled=self.squirrels)
 
     def reset(
         self, seed: int | None = None, options: dict | None = None
@@ -116,42 +158,55 @@ class RecallEnv(gym.Env):
         # draws from it, so episodes are repeatable from their seed.
         super().reset(seed=seed)
 
-        self.field = Field()
+        self.field = self._new_field()
         self.field.spawn(self.np_random)
         self.steps = 0
 
-        return observe(self.field), self._info()
+        return observe(self.field, self.kinds), self._info()
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
         """Apply one action and advance the game by one step.
 
         Args:
-            action: TURN_LEFT, TURN_RIGHT or MOVE_FORWARD.
+            action: An index into self.actions.
 
         Returns:
             The observation after the step, the step's reward, whether the
             episode ended by the game's rules (terminated), whether it was cut
             off by the step limit (truncated), and an info dict.
         """
+        squirrel_distance_before = nearest_fleeing_squirrel_distance(self.field)
+        caught_before = self.field.squirrels_caught
+
         # Training libraries pass actions as NumPy integers; int() turns them
-        # into the plain ints Field.movement compares against.
-        self.field.movement(int(action))
+        # into plain ints for indexing.
+        self.field.movement(self.actions[int(action)])
+        if self.squirrel_controller is None:
+            self.field.move_squirrels(self.np_random)
+        else:
+            self.squirrel_controller(self.field)
         self.steps += 1
 
-        reward = step_reward(self.field)
-        terminated = self.field.reached_owner() or self.field.is_outside()
+        reward = step_reward(self.field) + squirrel_reward(
+            self.field, squirrel_distance_before, caught_before, REACH_REWARD
+        )
+        terminated = (
+            self.field.reached_owner() or self.field.is_outside()
+        )
 
         # A cut-off episode isn't over by the game's rules, so it's reported
         # as truncated, not terminated. Learning treats the two differently:
         # after a termination nothing more can happen, after a truncation the
         # dog simply stopped being watched.
         truncated = not terminated and self.steps >= self.max_steps
+        if terminated or truncated:
+            reward += annoyance_penalty(self.field, REACH_REWARD)
 
-        return observe(self.field), reward, terminated, truncated, self._info()
+        return observe(self.field, self.kinds), reward, terminated, truncated, self._info()
 
     def ray_readings(self) -> np.ndarray:
         """Return what each of the dog's rays sees now, shaped (RAY_COUNT, slots)."""
-        return observe(self.field).reshape(RAY_COUNT, -1)
+        return observe(self.field, self.kinds).reshape(RAY_COUNT, -1)
 
     def render(self) -> np.ndarray | None:
         """Return a picture of the current field if render_mode is "rgb_array".
@@ -179,4 +234,5 @@ class RecallEnv(gym.Env):
             "distance_to_owner": distance,
             "reached_owner": self.field.reached_owner(),
             "left_field": self.field.is_outside(),
+            "squirrels_caught": self.field.squirrels_caught,
         }

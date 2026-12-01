@@ -43,9 +43,25 @@ def main() -> None:
         help="always take the model's most likely action instead of sampling, "
         "as it did in training (can get stuck turning back and forth)",
     )
+    parser.add_argument("--trees", action="store_true", help="add 0-5 trees each episode")
+    parser.add_argument("--squirrels", action="store_true", help="add 0-3 squirrels each episode")
+    parser.add_argument("--drop", action="store_true", help="Fetch only: give the dog a drop-ball action")
+    parser.add_argument(
+        "--no-stay",
+        action="store_true",
+        help="no stand-still action, as in 2018; needed for models trained before it existed",
+    )
     args = parser.parse_args()
 
     env_kwargs = {"pickup_action": False} if args.auto_pickup else {}
+    if args.drop:
+        env_kwargs["drop_action"] = True
+    if args.trees:
+        env_kwargs["trees"] = True
+    if args.squirrels:
+        env_kwargs["squirrels"] = True
+    if args.no_stay:
+        env_kwargs["stay_action"] = False
     env = GAMES[args.game](max_steps=args.max_steps, **env_kwargs)
 
     if args.model:
@@ -60,7 +76,8 @@ def main() -> None:
         # seeding it makes the same command give the same GIF.
         torch.manual_seed(args.seed)
     else:
-        label = f"random_{args.game}"
+        extras = "".join(f"_{name}" for name in ("drop", "trees", "squirrels") if getattr(args, name))
+        label = f"random_{args.game}{extras}"
         env.action_space.seed(args.seed)
 
         def choose_action(observation):

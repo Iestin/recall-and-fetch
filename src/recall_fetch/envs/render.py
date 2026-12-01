@@ -14,10 +14,11 @@ from matplotlib.animation import PillowWriter
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
+from matplotlib.patches import Circle, Patch
 from matplotlib.path import Path as ShapePath
 from matplotlib.transforms import Affine2D
 
-from .field import FIELD_RADIUS, Field
+from .field import FIELD_RADIUS, TREE_RADIUS, Field
 from .rays import RAY_LENGTH, ray_angles
 
 # Episode is only needed for type hints. Importing it normally would make this
@@ -36,6 +37,8 @@ VIEW_PADDING = 2.0
 DOG_COLOR = "#0072B2"  # blue
 OWNER_COLOR = "#D55E00"  # vermillion
 BALL_COLOR = "#009E73"  # bluish green
+TREE_COLOR = "#555555"  # dark gray
+SQUIRREL_COLOR = "#CC79A7"  # reddish purple
 RAY_HIT_COLOR = "#333333"  # dark gray
 RAY_MISS_COLOR = "#999999"  # light gray
 
@@ -115,6 +118,52 @@ def draw_rays(ax: Axes, field: Field, ray_readings: np.ndarray) -> None:
                     color=RAY_MISS_COLOR, linestyle=":", linewidth=0.8, zorder=1)
 
 
+def legend_handles(field: Field, show_rays: bool = False) -> list:
+    """Return the legend's sample markers for what this field can contain.
+
+    Args:
+        field: The field being drawn. Its ball and enabled extras decide which
+            entries appear.
+        show_rays: Whether to include the ray entries.
+
+    Returns:
+        Matplotlib legend handles, one per kind of thing drawn.
+    """
+    # legend() normally copies the markers actually drawn, which would make
+    # the legend's dart turn with the dog. Passing handles builds the key from
+    # our own sample markers instead: Line2D with no data and linestyle=""
+    # is just a marker, and the dart here is never rotated, so it stays still.
+    # markersize is in points, a different scale from scatter()'s s.
+    entries = [
+        Line2D([], [], marker="*", color=OWNER_COLOR, linestyle="", markersize=14, label="owner"),
+        Line2D([], [], marker=MarkerStyle(DOG_SHAPE), color=DOG_COLOR, linestyle="",
+               markersize=14, label="dog"),
+    ]
+    if field.ball is not None:
+        entries.append(
+            Line2D([], [], marker="o", color=BALL_COLOR, markeredgecolor="black", linestyle="",
+                   markersize=9, label="ball")
+        )
+    # Patch is a legend sample for a filled shape, here showing the hatching.
+    if field.trees_enabled:
+        entries.append(
+            Patch(fill=False, hatch="///", edgecolor=TREE_COLOR, label="tree")
+        )
+    if field.squirrels_enabled:
+        entries.append(
+            Line2D([], [], marker="D", color=SQUIRREL_COLOR, markeredgecolor="black",
+                   linestyle="", markersize=8, label="squirrel")
+        )
+    if show_rays:
+        entries += [
+            Line2D([], [], color=RAY_HIT_COLOR, linewidth=1.2, label="ray: hit"),
+            Line2D([], [], color=RAY_MISS_COLOR, linestyle=":", linewidth=0.8,
+                   label="ray: nothing"),
+        ]
+
+    return entries
+
+
 def draw_scene(
     ax: Axes,
     field: Field,
@@ -146,6 +195,15 @@ def draw_scene(
     # with the last repeating the first, close the boundary square.
     r = FIELD_RADIUS
     ax.plot([-r, r, r, -r, -r], [-r, -r, r, r, -r], color="black")
+
+    # Circle is a shape drawn at its real size in game units, unlike a marker,
+    # whose size is in points. Trees block movement, so the picture shows the
+    # exact space they take up. hatch fills the shape with a stripe pattern,
+    # so trees stand out without relying on color. fill=False leaves the
+    # inside clear apart from the stripes.
+    for tree in field.trees:
+        ax.add_patch(Circle((tree.x, tree.y), TREE_RADIUS, fill=False, hatch="///",
+                            edgecolor=TREE_COLOR, linewidth=1.2, zorder=2))
 
     # The same plot() call draws the dog's path: zip(*trail) turns a list of
     # (x, y) pairs into one list of xs and one list of ys. linestyle="--"
@@ -184,40 +242,29 @@ def draw_scene(
         ax.scatter(field.ball.x, field.ball.y, marker="o", color=BALL_COLOR,
                    edgecolor="black", s=90, zorder=4)
 
+    # "D" is a diamond marker.
+    for squirrel in field.squirrels:
+        ax.scatter(squirrel.x, squirrel.y, marker="D", color=SQUIRREL_COLOR,
+                   edgecolor="black", s=70, zorder=4)
+
     if not show_legend:
         return
 
-    # legend() normally copies the markers actually drawn, which would make
-    # the legend's dart turn with the dog. Passing handles builds the key from
-    # our own sample markers instead: Line2D with no data and linestyle=""
-    # is just a marker, and the dart here is never rotated, so it stays still.
-    # markersize is in points, a different scale from scatter()'s s.
-    legend_entries = [
-        Line2D([], [], marker="*", color=OWNER_COLOR, linestyle="", markersize=14, label="owner"),
-        Line2D([], [], marker=MarkerStyle(DOG_SHAPE), color=DOG_COLOR, linestyle="",
-               markersize=14, label="dog"),
-    ]
-    if field.ball is not None:
-        legend_entries.append(
-            Line2D([], [], marker="o", color=BALL_COLOR, markeredgecolor="black", linestyle="",
-                   markersize=9, label="ball")
-        )
-    if ray_readings is not None:
-        legend_entries += [
-            Line2D([], [], color=RAY_HIT_COLOR, linewidth=1.2, label="ray: hit"),
-            Line2D([], [], color=RAY_MISS_COLOR, linestyle=":", linewidth=0.8,
-                   label="ray: nothing"),
-        ]
+    legend_entries = legend_handles(field, show_rays=ray_readings is not None)
 
     # loc picks which corner of the legend is placed at bbox_to_anchor, a
     # point in axes fractions (transAxes). (1, BELOW_AXES) is just below the
     # axes' right edge, so the legend hangs into the empty band under the
-    # field instead of covering it.
+    # field instead of covering it. ncol sets how many columns the entries
+    # fill: past four entries, two columns keep the legend short enough to fit
+    # the band.
     ax.legend(
         handles=legend_entries,
         loc="upper right",
         bbox_to_anchor=(1.0, BELOW_AXES),
         bbox_transform=ax.transAxes,
+        ncol=2 if len(legend_entries) > 4 else 1,
+        fontsize="small",
     )
 
 
@@ -399,11 +446,18 @@ def save_grid_gif(
     axes = axes.flatten()
 
     # hspace is the gap between rows, as a fraction of a panel's height: room
-    # for each panel's stats. top leaves room for the overall title.
-    fig.subplots_adjust(hspace=0.45, top=0.92, bottom=0.1)
+    # for each panel's stats. top leaves room for the title and legend.
+    fig.subplots_adjust(hspace=0.45, top=0.88, bottom=0.1)
 
     # suptitle() is a title for the whole figure, above all the panels.
     fig.suptitle(title, fontsize=14)
+
+    # fig.legend() is one legend for the whole figure, rather than one per
+    # panel. A single row (ncol = every entry) just under the title keeps it
+    # clear of every panel's stats.
+    entries = legend_handles(episodes[0].frames[0])
+    fig.legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.95),
+               ncol=len(entries), frameon=False)
 
     # A grid with fewer episodes than panels leaves the spare ones blank.
     # axis("off") hides a panel's frame and tick marks entirely.
@@ -416,10 +470,9 @@ def save_grid_gif(
     writer = PillowWriter(fps=fps)
     with writer.saving(fig, path, dpi=60):
         for index in range(longest):
-            for panel, (ax, episode) in enumerate(zip(axes, episodes)):
-                # One legend is enough for the whole grid.
+            for ax, episode in zip(axes, episodes):
                 draw_episode_frame(ax, episode, index, f"seed {episode.seed}",
-                                   show_legend=panel == len(episodes) - 1)
+                                   show_legend=False)
             writer.grab_frame()
 
         for _ in range(round(final_hold_seconds * fps)):

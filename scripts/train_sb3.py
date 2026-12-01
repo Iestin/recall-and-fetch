@@ -53,13 +53,33 @@ def main() -> None:
         help="seeds the network's starting weights and the games; "
         "different seeds show how much results vary from run to run",
     )
+    parser.add_argument("--trees", action="store_true", help="add 0-5 trees each episode")
+    parser.add_argument("--squirrels", action="store_true", help="add 0-3 squirrels each episode")
+    parser.add_argument("--drop", action="store_true", help="Fetch only: give the dog a drop-ball action")
+    parser.add_argument(
+        "--no-stay",
+        action="store_true",
+        help="no stand-still action, as in 2018; needed for models trained before it existed",
+    )
     args = parser.parse_args()
 
     game = GAMES[args.game]
     env_kwargs = {"pickup_action": False} if args.auto_pickup else {}
+    if args.drop:
+        env_kwargs["drop_action"] = True
+    if args.trees:
+        env_kwargs["trees"] = True
+    if args.squirrels:
+        env_kwargs["squirrels"] = True
+    if args.no_stay:
+        env_kwargs["stay_action"] = False
 
     steps_label = f"{args.steps // 1_000_000}m" if args.steps % 1_000_000 == 0 else f"{args.steps // 1000}k"
     pickup_label = "_autopickup" if args.auto_pickup else ""
+    pickup_label += "_drop" if args.drop else ""
+    pickup_label += "_trees" if args.trees else ""
+    pickup_label += "_squirrels" if args.squirrels else ""
+    pickup_label += "_nostay" if args.no_stay else ""
     # Seed 0 keeps the original run names, so earlier runs aren't renamed.
     seed_label = f"_seed{args.seed}" if args.seed else ""
     run_name = f"sb3_{args.game}{pickup_label}_{steps_label}{seed_label}"

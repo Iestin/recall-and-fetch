@@ -103,4 +103,6 @@ def _frame_stats(info: dict, total_reward: float) -> dict[str, str]:
     }
     if "has_ball" in info:
         stats["has ball"] = "yes" if info["has_ball"] else "no"
+    if "squirrels_caught" in info:
+        stats["squirrels caught"] = str(info["squirrels_caught"])
     return stats

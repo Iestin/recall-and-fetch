@@ -35,11 +35,12 @@ def evaluate(env, choose_action, episodes: int) -> dict:
 
     Returns:
         "success": share of episodes that completed the task (reached the
-        owner, with the ball in Fetch); "mean_reward"; "median_steps"; and
-        "outcomes", a count of each way episodes ended.
+        owner, with the ball in Fetch); "mean_reward"; "median_steps";
+        "catches_per_episode", squirrels caught on average; and "outcomes",
+        a count of each way episodes ended.
     """
     outcomes = Counter()
-    rewards, lengths = [], []
+    rewards, lengths, catches = [], [], []
 
     for episode in range(episodes):
         observation, _ = env.reset(seed=FIRST_EVALUATION_SEED + episode)
@@ -51,6 +52,7 @@ def evaluate(env, choose_action, episodes: int) -> dict:
                 break
 
         succeeded = info["reached_owner"] and info.get("has_ball", True)
+        catches.append(info.get("squirrels_caught", 0))
         if succeeded:
             outcomes["success"] += 1
         elif info["reached_owner"]:
@@ -66,6 +68,7 @@ def evaluate(env, choose_action, episodes: int) -> dict:
         "success": outcomes["success"] / episodes,
         "mean_reward": float(np.mean(rewards)),
         "median_steps": float(np.median(lengths)),
+        "catches_per_episode": float(np.mean(catches)),
         "outcomes": outcomes,
     }
 
@@ -77,9 +80,25 @@ def main() -> None:
     parser.add_argument("--auto-pickup", action="store_true", help="Fetch only; must match training")
     parser.add_argument("--model", nargs="*", default=[], help="saved models; none = a random dog")
     parser.add_argument("--episodes", type=int, default=1000)
+    parser.add_argument("--trees", action="store_true", help="add 0-5 trees each episode")
+    parser.add_argument("--squirrels", action="store_true", help="add 0-3 squirrels each episode")
+    parser.add_argument("--drop", action="store_true", help="Fetch only: give the dog a drop-ball action")
+    parser.add_argument(
+        "--no-stay",
+        action="store_true",
+        help="no stand-still action, as in 2018; needed for models trained before it existed",
+    )
     args = parser.parse_args()
 
     env_kwargs = {"pickup_action": False} if args.auto_pickup else {}
+    if args.drop:
+        env_kwargs["drop_action"] = True
+    if args.trees:
+        env_kwargs["trees"] = True
+    if args.squirrels:
+        env_kwargs["squirrels"] = True
+    if args.no_stay:
+        env_kwargs["stay_action"] = False
     env = GAMES[args.game](**env_kwargs)
 
     # Seeding PyTorch makes the models' sampled actions, and so the results,
@@ -107,7 +126,8 @@ def main() -> None:
         outcomes = ", ".join(f"{k} {v}" for k, v in sorted(result["outcomes"].items()))
         print(
             f"{name:35s} success {result['success']:6.1%}  reward {result['mean_reward']:7.2f}  "
-            f"median steps {result['median_steps']:5.0f}  ({outcomes})"
+            f"median steps {result['median_steps']:5.0f}  "
+            f"catches {result['catches_per_episode']:.2f}  ({outcomes})"
         )
 
     if len(results) > 1:

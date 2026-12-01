@@ -174,9 +174,10 @@ def test_can_be_created_by_name():
     assert env.observation_space.contains(observation)
 
 
-def test_action_count_depends_on_pickup_mode():
-    assert FetchEnv(pickup_action=True).action_space.n == 4
-    assert FetchEnv(pickup_action=False).action_space.n == 3
+def test_action_count_depends_on_pickup_and_stay():
+    assert FetchEnv(pickup_action=True).action_space.n == 5
+    assert FetchEnv(pickup_action=False).action_space.n == 4
+    assert FetchEnv(pickup_action=False, stay_action=False).action_space.n == 3
 
 
 def test_pickup_action_rewards_once():

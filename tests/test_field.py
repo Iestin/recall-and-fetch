@@ -94,7 +94,7 @@ def test_unknown_action_raises_error():
     field = Field(Dog(0, 0, 0))
 
     with pytest.raises(ValueError):
-        field.movement(5)
+        field.movement(99)
 
 
 def test_center_is_inside():
