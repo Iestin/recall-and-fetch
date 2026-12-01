@@ -2,12 +2,18 @@
 
 ## Where things stand (2026-11-30)
 
-Recall works, and Stable-Baselines3's PPO learns it. README plan phases 1 to 3 are done.
+Recall and Fetch both work, and Stable-Baselines3's PPO learns both. README plan phases 1 to
+3 are done.
 
-| | Random dog | Trained dog (SB3, 500k steps) |
-| --- | --- | --- |
-| Reached the owner | 6.4% | 99.7% |
-| Average episode length | 109 steps | 49 steps |
+Results over 1,000 episodes, SB3 PPO at 500k steps, sampled actions:
+
+| | Random dog | Recall | Fetch, pickup action | Fetch, auto-pickup |
+| --- | --- | --- | --- | --- |
+| Task completed | 6.4% (Recall) / 0.1% (Fetch) | 99.7% | 94.5% | 82.9% |
+| Median episode length | 109 steps (Recall) | 49 steps | 101 steps | 84 steps |
+
+Each run used one training seed. The pickup-action version beating auto-pickup needs several
+seeds per version before it can be claimed.
 
 Working style:
 
@@ -15,18 +21,29 @@ Working style:
 - Pure Python, no Unity. PPO will be written from scratch in PyTorch.
 - Recall was "Dog and Master" in 2018. The cylinder is the **owner**.
 
+## Fetch decisions
+
+- **Pickup is an action** (`PICK_UP_BALL`, 4 actions), not automatic, so Fetch differs more from
+  Recall. `FetchEnv(pickup_action=False)` gives 2018's auto-pickup (3 actions) for a fair 2018
+  comparison.
+- The dog gets a **"has ball" input**: rays can't see a carried ball, so without it the dog
+  couldn't tell "I have it" from "it's behind me". Observation = 20 rays x 4 slots + 1 = 81.
+- **Ball radius 0.5**, smaller than the owner, so it's often between rays. Realistic, and harder.
+- The ball spawns 2+ units from the dog and owner, after them, so Recall's seeds keep their
+  layouts. Recall has no ball (`Field.ball` is `None`).
+
 ## Common commands
 
 ```bash
-uv run pytest                                      # all tests
-uv run python scripts/train_sb3.py                 # train SB3's PPO on Recall
-uv run python scripts/record_episode.py            # GIF of a random dog (--model, --seed, --rays)
-uv run tensorboard --logdir runs/tensorboard       # live training graphs, port 6006
+uv run pytest                                                 # all tests
+uv run python scripts/train_sb3.py --game fetch               # train SB3's PPO (--steps, --auto-pickup)
+uv run python scripts/record_episode.py --game fetch          # GIF (--model, --seed, --rays)
+uv run tensorboard --logdir runs/tensorboard                  # live training graphs, port 6006
 ```
 
 ## Next steps
 
-1. **Fetch:** the ball and its rewards; train at 500k and 2M steps.
+1. **2M-step runs** and **several seeds per Fetch version**.
 2. **Our own PPO** (phase 4): explain the math first, test on CartPole.
 3. Reproduce the 2018 curves, then the write-up, then the scenarios.
 
@@ -67,8 +84,8 @@ Open questions:
   chosen for the README or write-up get copied to `docs/media/` and committed.
 - Visuals must work without color, for color-blind viewers: every object type gets its own
   shape, and colors come from the Okabe-Ito palette. Current shapes: dog = dart pointing
-  along its heading, owner = star, trail = dashed line. Planned: ball = small circle,
-  squirrel = diamond, tree = hatched circle at its real size.
+  along its heading, owner = star, ball = outlined circle, trail = dashed line, rays = solid
+  (hit) or dotted (nothing). Planned: squirrel = diamond, tree = hatched circle at its real size.
 
 ## Scenarios (after the reproduction)
 
