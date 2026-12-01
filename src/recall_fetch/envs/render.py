@@ -1,6 +1,7 @@
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import matplotlib
 import numpy as np
@@ -19,6 +20,12 @@ from matplotlib.transforms import Affine2D
 from .field import FIELD_RADIUS, Field
 from .rays import RAY_LENGTH, ray_angles
 
+# Episode is only needed for type hints. Importing it normally would make this
+# file and recording.py import each other in a loop, so it's imported only
+# when a type checker reads the code, and written in quotes ("Episode") below.
+if TYPE_CHECKING:
+    from ..recording import Episode
+
 # How far past the field edge the picture extends, so a dog that walks off
 # the field is still visible.
 VIEW_PADDING = 2.0
@@ -28,6 +35,7 @@ VIEW_PADDING = 2.0
 # the pictures still work without any color at all.
 DOG_COLOR = "#0072B2"  # blue
 OWNER_COLOR = "#D55E00"  # vermillion
+BALL_COLOR = "#009E73"  # bluish green
 RAY_HIT_COLOR = "#333333"  # dark gray
 RAY_MISS_COLOR = "#999999"  # light gray
 
@@ -112,6 +120,7 @@ def draw_scene(
     field: Field,
     trail: Sequence[tuple[float, float]] | None = None,
     ray_readings: np.ndarray | None = None,
+    show_legend: bool = True,
 ) -> None:
     """Draw the field boundary, owner and dog onto existing axes.
 
@@ -122,6 +131,7 @@ def draw_scene(
             None draws no trail.
         ray_readings: The dog's ray readings for this field (see draw_rays).
             None hides the rays.
+        show_legend: Whether to draw the legend.
     """
     # Set the visible range of each axis, in the same units as the game.
     view = FIELD_RADIUS + VIEW_PADDING
@@ -168,6 +178,15 @@ def draw_scene(
         zorder=3,
     )
 
+    # edgecolor draws a black outline, so the ball stands out when it sits on
+    # top of the dog. zorder=4 keeps it above the dog while carried.
+    if field.ball is not None:
+        ax.scatter(field.ball.x, field.ball.y, marker="o", color=BALL_COLOR,
+                   edgecolor="black", s=90, zorder=4)
+
+    if not show_legend:
+        return
+
     # legend() normally copies the markers actually drawn, which would make
     # the legend's dart turn with the dog. Passing handles builds the key from
     # our own sample markers instead: Line2D with no data and linestyle=""
@@ -178,6 +197,11 @@ def draw_scene(
         Line2D([], [], marker=MarkerStyle(DOG_SHAPE), color=DOG_COLOR, linestyle="",
                markersize=14, label="dog"),
     ]
+    if field.ball is not None:
+        legend_entries.append(
+            Line2D([], [], marker="o", color=BALL_COLOR, markeredgecolor="black", linestyle="",
+                   markersize=9, label="ball")
+        )
     if ray_readings is not None:
         legend_entries += [
             Line2D([], [], color=RAY_HIT_COLOR, linewidth=1.2, label="ray: hit"),
@@ -250,34 +274,71 @@ def field_to_array(field: Field, ray_readings: np.ndarray | None = None) -> np.n
     return pixels
 
 
-def save_episode_gif(
-    frames: Sequence[Field],
-    path: str | Path,
-    fps: int = 20,
-    title: str | None = None,
-    stats: Sequence[Mapping[str, str]] | None = None,
-    final_hold_seconds: float = 2.0,
-    ray_readings: Sequence[np.ndarray] | None = None,
+def draw_episode_frame(
+    ax: Axes,
+    episode: "Episode",
+    index: int,
+    title: str,
+    show_rays: bool = False,
+    show_legend: bool = True,
 ) -> None:
-    """Save an episode as an animated GIF, with the dog's path drawn behind it.
+    """Draw one frame of a recorded episode, with its trail, title and stats.
 
     Args:
-        frames: A separate Field snapshot for each step, in order.
+        ax: The axes to draw on. Anything already on them is cleared first.
+        episode: The recorded episode.
+        index: Which frame to draw. Past the last frame, the last frame is
+            drawn, so shorter episodes can wait while longer ones finish.
+        title: Text shown above the field.
+        show_rays: Whether to draw the dog's rays.
+        show_legend: Whether to draw the legend.
+    """
+    index = min(index, len(episode.frames) - 1)
+
+    # clear() wipes the axes so this frame doesn't draw on top of the last
+    # one. It also resets the limits and aspect, which is why draw_scene sets
+    # them every time.
+    ax.clear()
+
+    trail = [(f.dog.x, f.dog.y) for f in episode.frames[: index + 1]]
+    rays = episode.ray_readings[index] if show_rays else None
+    draw_scene(ax, episode.frames[index], trail, rays, show_legend)
+
+    # set_title() writes a heading above the axes.
+    ax.set_title(title)
+
+    lines = [f"{name}: {value}" for name, value in episode.stats[index].items()]
+
+    # text() writes text at a position. transform=ax.transAxes means the
+    # position is measured in fractions of the axes rather than game units:
+    # (0, 0) is the axes' bottom-left corner, so a negative y puts the text
+    # below them. va="top" hangs the text down from that point. A monospace
+    # font keeps the numbers from shifting sideways as they change.
+    ax.text(0.0, BELOW_AXES, "\n".join(lines), transform=ax.transAxes, va="top",
+            family="monospace")
+
+
+def save_episode_gif(
+    episode: "Episode",
+    path: str | Path,
+    title: str,
+    show_rays: bool = False,
+    fps: int = 20,
+    final_hold_seconds: float = 2.0,
+) -> None:
+    """Save one recorded episode as an animated GIF.
+
+    Args:
+        episode: The recorded episode.
         path: Where to save the GIF. Missing folders are created.
+        title: Text shown above the field, e.g. which dog this is and the seed.
+        show_rays: Whether to draw the dog's rays.
         fps: Frames per second, i.e. how fast the GIF plays.
-        title: Text shown above the field on every frame, e.g. which agent
-            this is and the seed. None shows the step number instead.
-        stats: One mapping per frame, from a stat's name to its value already
-            formatted as text, e.g. {"steps": "12", "total reward": "-0.002"}.
-            Shown below the field as "name: value" lines. None shows no stats.
         final_hold_seconds: How long the last frame stays on screen before the
             GIF loops, so the final result can be read.
-        ray_readings: The dog's ray readings for each frame (see draw_rays).
-            None, the default, hides the rays.
     """
     # One figure is reused for every frame, rather than one figure per frame.
     fig, ax = new_figure()
-
     Path(path).parent.mkdir(parents=True, exist_ok=True)
 
     # PillowWriter builds a GIF frame by frame. saving() opens the file, and
@@ -285,36 +346,8 @@ def save_episode_gif(
     # if something goes wrong partway through.
     writer = PillowWriter(fps=fps)
     with writer.saving(fig, path, dpi=80):
-        for step, field in enumerate(frames):
-            # clear() wipes the axes so this frame doesn't draw on top of the
-            # last one. It also resets the limits and aspect, which is why
-            # draw_scene sets them every time.
-            ax.clear()
-
-            trail = [(f.dog.x, f.dog.y) for f in frames[: step + 1]]
-            rays = ray_readings[step] if ray_readings is not None else None
-            draw_scene(ax, field, trail, rays)
-
-            # set_title() writes a heading above the axes.
-            ax.set_title(title if title is not None else f"step {step}")
-
-            if stats is not None:
-                lines = [f"{name}: {value}" for name, value in stats[step].items()]
-
-                # text() writes text at a position. transform=ax.transAxes
-                # means the position is measured in fractions of the axes
-                # rather than game units: (0, 0) is the axes' bottom-left
-                # corner, so a negative y puts the text below them. va="top"
-                # hangs the text down from that point. A monospace font keeps
-                # the numbers from shifting sideways as they change.
-                ax.text(
-                    0.0,
-                    BELOW_AXES,
-                    "\n".join(lines),
-                    transform=ax.transAxes,
-                    va="top",
-                    family="monospace",
-                )
+        for index in range(len(episode.frames)):
+            draw_episode_frame(ax, episode, index, title, show_rays)
 
             # grab_frame() takes a picture of the figure as it is now and
             # adds it to the GIF.
@@ -324,5 +357,107 @@ def save_episode_gif(
         # grabbing it again: the figure still shows it, unchanged.
         for _ in range(round(final_hold_seconds * fps)):
             writer.grab_frame()
+
+    plt.close(fig)
+
+
+def save_grid_gif(
+    episodes: Sequence["Episode"],
+    path: str | Path,
+    title: str,
+    columns: int = 2,
+    fps: int = 20,
+    final_hold_seconds: float = 2.0,
+) -> None:
+    """Save several recorded episodes side by side, playing at the same time.
+
+    Episodes that finish early wait on their last frame until the longest one
+    is done. Each panel is titled with its seed.
+
+    Args:
+        episodes: The recorded episodes, one per panel.
+        path: Where to save the GIF. Missing folders are created.
+        title: Text shown above the whole grid, e.g. the training step.
+        columns: Panels per row.
+        fps: Frames per second, i.e. how fast the GIF plays.
+        final_hold_seconds: How long the last frame stays on screen before the
+            GIF loops.
+    """
+    rows = math.ceil(len(episodes) / columns)
+    width, height = FIGURE_SIZE
+
+    # subplots(rows, columns) makes a grid of axes and returns them as a 2D
+    # array; flatten() turns it into a simple list, one entry per panel.
+    # squeeze=False keeps it 2D even for a single row, so flatten() always
+    # works.
+    fig, axes = plt.subplots(
+        rows,
+        columns,
+        figsize=(columns * width, rows * (height + BOTTOM_BAND_HEIGHT)),
+        squeeze=False,
+    )
+    axes = axes.flatten()
+
+    # hspace is the gap between rows, as a fraction of a panel's height: room
+    # for each panel's stats. top leaves room for the overall title.
+    fig.subplots_adjust(hspace=0.45, top=0.92, bottom=0.1)
+
+    # suptitle() is a title for the whole figure, above all the panels.
+    fig.suptitle(title, fontsize=14)
+
+    # A grid with fewer episodes than panels leaves the spare ones blank.
+    # axis("off") hides a panel's frame and tick marks entirely.
+    for spare in axes[len(episodes):]:
+        spare.axis("off")
+
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    longest = max(len(episode.frames) for episode in episodes)
+
+    writer = PillowWriter(fps=fps)
+    with writer.saving(fig, path, dpi=60):
+        for index in range(longest):
+            for panel, (ax, episode) in enumerate(zip(axes, episodes)):
+                # One legend is enough for the whole grid.
+                draw_episode_frame(ax, episode, index, f"seed {episode.seed}",
+                                   show_legend=panel == len(episodes) - 1)
+            writer.grab_frame()
+
+        for _ in range(round(final_hold_seconds * fps)):
+            writer.grab_frame()
+
+    plt.close(fig)
+
+
+def save_montage_gif(
+    episodes: Sequence["Episode"],
+    titles: Sequence[str],
+    path: str | Path,
+    fps: int = 20,
+    hold_seconds: float = 1.0,
+) -> None:
+    """Save several recorded episodes one after another, as a single GIF.
+
+    Used to show the same layout played by the dog at each stage of training.
+
+    Args:
+        episodes: The recorded episodes, in the order they should play.
+        titles: One title per episode, e.g. the training step.
+        path: Where to save the GIF. Missing folders are created.
+        fps: Frames per second, i.e. how fast the GIF plays.
+        hold_seconds: How long each episode's last frame stays on screen
+            before the next episode starts.
+    """
+    fig, ax = new_figure()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+
+    writer = PillowWriter(fps=fps)
+    with writer.saving(fig, path, dpi=80):
+        for episode, title in zip(episodes, titles):
+            for index in range(len(episode.frames)):
+                draw_episode_frame(ax, episode, index, title)
+                writer.grab_frame()
+
+            for _ in range(round(hold_seconds * fps)):
+                writer.grab_frame()
 
     plt.close(fig)

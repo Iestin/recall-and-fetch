@@ -44,6 +44,8 @@ Graphs to reproduce: cumulative reward, entropy, episode length.
 
 - `src/recall_fetch/envs/` - the two games
 - `src/recall_fetch/ppo/` - the algorithm
+- `src/recall_fetch/recording.py`, `progress.py` - recording episodes and training snapshots
+- `scripts/` - training and GIF scripts
 - `tests/` - unit tests
 - `notebooks/` - exploration and charts
 - `runs/` - training logs and saved models (not committed)

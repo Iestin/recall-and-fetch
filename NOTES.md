@@ -1,59 +1,39 @@
 # Notes
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-11-30)
 
-The project folder is set up: README with the spec and plan, `pyproject.toml` with the
-dependency list, and an empty package layout. No code has been written yet.
+Recall works, and Stable-Baselines3's PPO learns it. README plan phases 1 to 3 are done.
 
-Decisions so far:
+| | Random dog | Trained dog (SB3, 500k steps) |
+| --- | --- | --- |
+| Reached the owner | 6.4% | 99.7% |
+| Average episode length | 109 steps | 49 steps |
 
-- Pure Python, no Unity. A simple 2D version of the field.
-- PPO written from scratch in PyTorch (the same family of algorithm ML-Agents used in 2018).
-- The first game is called **Recall** (was "Dog and Master"). The cylinder is the **owner**.
-- I write the code. Claude explains each concept first, reviews, and helps debug.
+Working style:
+
+- Small steps. I'm involved in every one: Claude explains first, then reviews or writes.
+- Pure Python, no Unity. PPO will be written from scratch in PyTorch.
+- Recall was "Dog and Master" in 2018. The cylinder is the **owner**.
+
+## Common commands
+
+```bash
+uv run pytest                                      # all tests
+uv run python scripts/train_sb3.py                 # train SB3's PPO on Recall
+uv run python scripts/record_episode.py            # GIF of a random dog (--model, --seed, --rays)
+uv run tensorboard --logdir runs/tensorboard       # live training graphs, port 6006
+```
 
 ## Next steps
 
-### 1. Install the Python tooling
+1. **Fetch:** the ball and its rewards; train at 500k and 2M steps.
+2. **Our own PPO** (phase 4): explain the math first, test on CartPole.
+3. Reproduce the 2018 curves, then the write-up, then the scenarios.
 
-This machine has Python 3.12 but no `pip` and no way to create a virtual environment.
-Install `uv` (goes into the home folder, no administrator rights needed):
+Open questions:
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-Then, in this folder:
-
-```bash
-uv sync --extra dev
-```
-
-That creates `.venv/` and installs PyTorch, Gymnasium, NumPy, Matplotlib, pytest, Jupyter
-and Stable-Baselines3.
-
-### 2. First piece to write: the Recall field
-
-In `src/recall_fetch/envs/`, a class that:
-
-- holds the dog's position and heading on the 30 x 30 field
-- moves it for each of the three actions (turn left, turn right, move forward)
-- reports when the dog has left the field
-
-Before writing it: ask Claude to explain how a Gymnasium environment is structured
-(`reset`, `step`, observation space, action space).
-
-Reference values from the 2018 code (see `notebooks/2018-paper.pdf`, appendix; kept locally, not in the repo):
-
-- field radius 15 (so x and z run from -15 to 15)
-- turning: 100 degrees per second; moving forward: 5 units per second
-- spawn positions are random, at least 2 units inside the edge, and the owner spawns at
-  least 2 units from the dog
-
-### 3. After that
-
-Ray perception (20 rays, 180 degrees, length 30), then rewards and episode endings, then
-the Fetch variant. The full plan is in the README.
+- The 2018 paper's appendix (kept locally, not in the repo) should confirm the owner's size
+  and which objects the rays detected.
 
 ## Code conventions
 

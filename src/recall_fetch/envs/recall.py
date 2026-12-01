@@ -149,6 +149,10 @@ class RecallEnv(gym.Env):
 
         return observe(self.field), reward, terminated, truncated, self._info()
 
+    def ray_readings(self) -> np.ndarray:
+        """Return what each of the dog's rays sees now, shaped (RAY_COUNT, slots)."""
+        return observe(self.field).reshape(RAY_COUNT, -1)
+
     def render(self) -> np.ndarray | None:
         """Return a picture of the current field if render_mode is "rgb_array".
 
