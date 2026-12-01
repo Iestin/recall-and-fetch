@@ -15,6 +15,8 @@ from pathlib import Path
 import torch
 from stable_baselines3 import PPO
 
+from recall_fetch.ppo.trainer import PPOAgent
+
 from recall_fetch.envs.fetch import FetchEnv
 from recall_fetch.envs.recall import RecallEnv
 from recall_fetch.envs.render import save_episode_gif
@@ -23,6 +25,15 @@ from recall_fetch.recording import play_episode
 GAMES = {"recall": RecallEnv, "fetch": FetchEnv}
 OUTPUT_DIR = "runs/renders"
 
+
+def load_model(path: str):
+    """Load a saved model: ours (.pt) or Stable-Baselines3's (.zip).
+
+    Both have the same predict(), so the rest of the script treats them alike.
+    """
+    if str(path).endswith(".pt"):
+        return PPOAgent.load(path)
+    return PPO.load(path, device="cpu")
 
 def main() -> None:
     """Play one episode, print how it ended, and save it as a GIF."""
@@ -65,7 +76,7 @@ def main() -> None:
     env = GAMES[args.game](max_steps=args.max_steps, **env_kwargs)
 
     if args.model:
-        model = PPO.load(args.model, device="cpu")
+        model = load_model(args.model)
         label = Path(args.model).stem
 
         def choose_action(observation):

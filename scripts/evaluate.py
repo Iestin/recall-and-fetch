@@ -15,6 +15,8 @@ import numpy as np
 import torch
 from stable_baselines3 import PPO
 
+from recall_fetch.ppo.trainer import PPOAgent
+
 from recall_fetch.envs.fetch import FetchEnv
 from recall_fetch.envs.recall import RecallEnv
 
@@ -73,6 +75,15 @@ def evaluate(env, choose_action, episodes: int) -> dict:
     }
 
 
+def load_model(path: str):
+    """Load a saved model: ours (.pt) or Stable-Baselines3's (.zip).
+
+    Both have the same predict(), so the rest of the script treats them alike.
+    """
+    if str(path).endswith(".pt"):
+        return PPOAgent.load(path)
+    return PPO.load(path, device="cpu")
+
 def main() -> None:
     """Evaluate each model given, print a row per model, then a summary."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -115,7 +126,7 @@ def main() -> None:
                 return env.action_space.sample()
         else:
             name = Path(path).stem
-            model = PPO.load(path, device="cpu")
+            model = load_model(path)
 
             def choose_action(observation, model=model):
                 action, _ = model.predict(observation, deterministic=False)
