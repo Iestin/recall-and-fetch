@@ -5,15 +5,21 @@
 Recall and Fetch both work, and Stable-Baselines3's PPO learns both. README plan phases 1 to
 3 are done.
 
-Results over 1,000 episodes, SB3 PPO at 500k steps, sampled actions:
+Results: SB3 PPO, sampled actions, 1,000 episodes on layouts training never started from
+(`scripts/evaluate.py`).
 
-| | Random dog | Recall | Fetch, pickup action | Fetch, auto-pickup |
-| --- | --- | --- | --- | --- |
-| Task completed | 6.4% (Recall) / 0.1% (Fetch) | 99.7% | 94.5% | 82.9% |
-| Median episode length | 109 steps (Recall) | 49 steps | 101 steps | 84 steps |
+| Task completed | Random | 500k steps, 5 seeds: mean (worst to best) | 2M steps, seed 0 |
+| --- | --- | --- | --- |
+| Recall | 6.5% | 100% (seed 0) | n/a |
+| Fetch, pickup action | 0.1% | 83.4% (72.7% to 93.4%) | 98.5% |
+| Fetch, auto-pickup | 0% | 89.5% (76.7% to 98.6%) | 99.0% |
 
-Each run used one training seed. The pickup-action version beating auto-pickup needs several
-seeds per version before it can be claimed.
+Findings:
+
+- **Results vary a lot by seed.** One run made the pickup action look better; five seeds show no
+  real difference. Use several seeds before claiming a difference.
+- **Fetch's main failure at 500k is a shortcut:** going to the owner without the ball (-0.5,
+  episode over fast). At 2M steps it's under 0.5%.
 
 Working style:
 
@@ -36,16 +42,16 @@ Working style:
 
 ```bash
 uv run pytest                                                 # all tests
-uv run python scripts/train_sb3.py --game fetch               # train SB3's PPO (--steps, --auto-pickup)
+uv run python scripts/train_sb3.py --game fetch               # train SB3's PPO (--steps, --seed, --auto-pickup)
 uv run python scripts/record_episode.py --game fetch          # GIF (--model, --seed, --rays)
+uv run python scripts/evaluate.py --game fetch --model ...    # score models over 1,000 episodes
 uv run tensorboard --logdir runs/tensorboard                  # live training graphs, port 6006
 ```
 
 ## Next steps
 
-1. **2M-step runs** and **several seeds per Fetch version**.
-2. **Our own PPO** (phase 4): explain the math first, test on CartPole.
-3. Reproduce the 2018 curves, then the write-up, then the scenarios.
+1. **Our own PPO** (phase 4): explain the math first, test on CartPole.
+2. Reproduce the 2018 curves, then the write-up, then the scenarios.
 
 Open questions:
 

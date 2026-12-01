@@ -21,7 +21,6 @@ from recall_fetch.envs.recall import RecallEnv
 from recall_fetch.progress import ProgressGifCallback
 
 GAMES = {"recall": RecallEnv, "fetch": FetchEnv}
-SEED = 0
 
 # Several copies of the game run side by side, so each round of learning sees
 # more varied episodes and training goes faster.
@@ -42,7 +41,17 @@ def main() -> None:
         "instead of with a pickup action",
     )
     parser.add_argument(
-        "--snapshot-every", type=int, default=50_000, help="training steps between progress GIFs"
+        "--snapshot-every",
+        type=int,
+        default=50_000,
+        help="training steps between progress GIFs; 0 turns them off",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="seeds the network's starting weights and the games; "
+        "different seeds show how much results vary from run to run",
     )
     args = parser.parse_args()
 
@@ -51,9 +60,11 @@ def main() -> None:
 
     steps_label = f"{args.steps // 1_000_000}m" if args.steps % 1_000_000 == 0 else f"{args.steps // 1000}k"
     pickup_label = "_autopickup" if args.auto_pickup else ""
-    run_name = f"sb3_{args.game}{pickup_label}_{steps_label}"
+    # Seed 0 keeps the original run names, so earlier runs aren't renamed.
+    seed_label = f"_seed{args.seed}" if args.seed else ""
+    run_name = f"sb3_{args.game}{pickup_label}_{steps_label}{seed_label}"
 
-    env = make_vec_env(game, n_envs=ENV_COUNT, seed=SEED, env_kwargs=env_kwargs)
+    env = make_vec_env(game, n_envs=ENV_COUNT, seed=args.seed, env_kwargs=env_kwargs)
 
     # MlpPolicy is a plain neural network suited to a flat list of numbers
     # like the ray readings. A network this small trains faster on the CPU
@@ -61,17 +72,19 @@ def main() -> None:
     model = PPO(
         "MlpPolicy",
         env,
-        seed=SEED,
+        seed=args.seed,
         device="cpu",
         tensorboard_log=TENSORBOARD_DIR,
         verbose=1,
     )
 
-    progress = ProgressGifCallback(
-        make_env=lambda max_steps: game(max_steps=max_steps, **env_kwargs),
-        every_steps=args.snapshot_every,
-        output_dir=f"runs/renders/progress/{run_name}",
-    )
+    progress = None
+    if args.snapshot_every:
+        progress = ProgressGifCallback(
+            make_env=lambda max_steps: game(max_steps=max_steps, **env_kwargs),
+            every_steps=args.snapshot_every,
+            output_dir=f"runs/renders/progress/{run_name}",
+        )
     model.learn(total_timesteps=args.steps, tb_log_name=run_name, callback=progress)
 
     model_path = f"runs/models/{run_name}"
